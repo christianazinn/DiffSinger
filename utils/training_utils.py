@@ -15,6 +15,7 @@ from torch.optim.lr_scheduler import LambdaLR
 from torch.utils.data.distributed import Sampler
 
 import utils
+from utils.batching import get_static_batch_size, static_batching_drop_last, static_batching_enabled
 from utils.hparams import hparams
 
 
@@ -99,11 +100,39 @@ class DsBatchSampler(Sampler):
         self.epoch = 0
         self.batches = None
         self.formed = None
+        self.use_static_batching = static_batching_enabled()
+        if self.use_static_batching and not hasattr(dataset, 'get_static_bucket_id'):
+            raise AttributeError(
+                f'Dataset {type(dataset).__name__} does not support static batching.'
+            )
+        self.dataset_prefix = getattr(dataset, 'prefix', 'train')
+
+    def __form_static_batches(self, indices, rng):
+        bucketed_indices = {}
+        for idx in indices:
+            bucket_id = self.dataset.get_static_bucket_id(idx)
+            bucketed_indices.setdefault(bucket_id, []).append(idx)
+
+        batches = []
+        drop_last = static_batching_drop_last(self.dataset_prefix)
+        for bucket_id in sorted(bucketed_indices.keys()):
+            bucket_indices = bucketed_indices[bucket_id]
+            if self.shuffle_sample:
+                rng.shuffle(bucket_indices)
+
+            batch_size = get_static_batch_size(bucket_id, self.dataset_prefix)
+            for start in range(0, len(bucket_indices), batch_size):
+                batch = bucket_indices[start:start + batch_size]
+                if len(batch) < batch_size and drop_last:
+                    continue
+                batches.append(batch)
+
+        return batches
 
     def __form_batches(self):
         if self.formed == self.epoch + self.seed:
             return
-        rng = np.random.default_rng()
+        rng = np.random.default_rng(self.seed + self.epoch)
         # Create indices
         if self.shuffle_sample:
             if self.sub_indices is not None:
@@ -124,7 +153,9 @@ class DsBatchSampler(Sampler):
             indices = self.sub_indices if self.sub_indices is not None else list(range(len(self.dataset)))
 
         # Batching
-        if self.batch_by_size:
+        if self.use_static_batching:
+            batches = self.__form_static_batches(indices, rng)
+        elif self.batch_by_size:
             batches = utils.batch_by_size(
                 indices, self.dataset.num_frames,
                 max_batch_frames=self.max_batch_frames,

@@ -1,0 +1,13 @@
+base_config:
+  - configs/ngyy_eng_shuang_smoke.yaml
+
+max_updates: 20000
+val_check_interval: 500
+num_ckpt_keep: 5
+permanent_ckpt_start: 2000
+permanent_ckpt_interval: 2000
+
+pl_trainer_accelerator: tpu
+pl_trainer_devices: 4
+pl_trainer_num_nodes: 1
+pl_trainer_precision: '32-true'

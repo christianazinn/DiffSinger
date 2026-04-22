@@ -339,14 +339,20 @@ class BaseTask(pl.LightningModule):
             shuffle_sample=True,
             shuffle_batch=True
         )
+        dataloader_kwargs = {
+            'num_workers': hparams['ds_workers'],
+            'pin_memory': True,
+        }
+        if hparams['ds_workers'] > 0:
+            dataloader_kwargs.update({
+                'prefetch_factor': hparams['dataloader_prefetch_factor'],
+                'persistent_workers': True,
+            })
         return torch.utils.data.DataLoader(
             self.train_dataset,
             collate_fn=self.train_dataset.collater,
             batch_sampler=self.training_sampler,
-            num_workers=hparams['ds_workers'],
-            prefetch_factor=hparams['dataloader_prefetch_factor'],
-            pin_memory=True,
-            persistent_workers=True
+            **dataloader_kwargs
         )
 
     def val_dataloader(self):
@@ -361,13 +367,19 @@ class BaseTask(pl.LightningModule):
             disallow_empty_batch=False,
             pad_batch_assignment=False
         )
+        dataloader_kwargs = {
+            'num_workers': hparams['ds_workers'],
+        }
+        if hparams['ds_workers'] > 0:
+            dataloader_kwargs.update({
+                'prefetch_factor': hparams['dataloader_prefetch_factor'],
+                'persistent_workers': True,
+            })
         return torch.utils.data.DataLoader(
             self.valid_dataset,
             collate_fn=self.valid_dataset.collater,
             batch_sampler=sampler,
-            num_workers=hparams['ds_workers'],
-            prefetch_factor=hparams['dataloader_prefetch_factor'],
-            persistent_workers=True
+            **dataloader_kwargs
         )
 
     def test_dataloader(self):

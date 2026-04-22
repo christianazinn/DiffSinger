@@ -13,6 +13,11 @@ from modules.aux_decoder import build_aux_loss
 from modules.losses import DiffusionLoss, RectifiedFlowLoss
 from modules.toplevel import DiffSingerAcoustic, ShallowDiffusionOutput
 from modules.vocoders.registry import get_vocoder_cls
+from utils.batching import (
+    get_static_batch_size,
+    resolve_static_batch_bucket,
+    static_batching_enabled,
+)
 from utils.hparams import hparams
 from utils.plot import spec_to_figure
 
@@ -36,16 +41,53 @@ class AcousticDataset(BaseDataset):
         self.need_speed = hparams['use_speed_embed']
         self.need_spk_id = hparams['use_spk_id']
         self.need_lang_id = hparams['use_lang_id']
+        self.use_static_batching = static_batching_enabled()
+        if self.use_static_batching:
+            for key in ['mel', 'tokens']:
+                if key not in self.metadata:
+                    raise KeyError(f'Static batching requires "{key}" metadata in {self.prefix}.meta.')
+
+    def get_static_bucket_id(self, index):
+        if not self.use_static_batching:
+            return None
+        mel_len = int(self.metadata['mel'][index])
+        token_len = int(self.metadata['tokens'][index])
+        bucket_id, _ = resolve_static_batch_bucket(mel_len, token_len)
+        return bucket_id
 
     def collater(self, samples):
         batch = super().collater(samples)
         if batch['size'] == 0:
             return batch
 
-        tokens = utils.collate_nd([s['tokens'] for s in samples], 0)
-        f0 = utils.collate_nd([s['f0'] for s in samples], 0.0)
-        mel2ph = utils.collate_nd([s['mel2ph'] for s in samples], 0)
-        mel = utils.collate_nd([s['mel'] for s in samples], 0.0)
+        token_max_len = None
+        frame_max_len = None
+        if self.use_static_batching:
+            sample_bucket_ids = {
+                resolve_static_batch_bucket(s['mel'].size(0), s['tokens'].size(0))[0]
+                for s in samples
+            }
+            if len(sample_bucket_ids) != 1:
+                raise RuntimeError(f'Static batching mixed multiple buckets in one batch: {sample_bucket_ids}')
+
+            bucket_id = sample_bucket_ids.pop()
+            _, bucket = resolve_static_batch_bucket(
+                max(s['mel'].size(0) for s in samples),
+                max(s['tokens'].size(0) for s in samples)
+            )
+            frame_max_len = bucket['max_frames']
+            token_max_len = bucket['max_tokens']
+            expected_batch_size = get_static_batch_size(bucket_id, self.prefix)
+            if self.prefix == 'train' and len(samples) != expected_batch_size:
+                raise RuntimeError(
+                    f'Expected fixed train batch size {expected_batch_size} for bucket {bucket_id}, '
+                    f'got {len(samples)}.'
+                )
+
+        tokens = utils.collate_nd([s['tokens'] for s in samples], 0, max_len=token_max_len)
+        f0 = utils.collate_nd([s['f0'] for s in samples], 0.0, max_len=frame_max_len)
+        mel2ph = utils.collate_nd([s['mel2ph'] for s in samples], 0, max_len=frame_max_len)
+        mel = utils.collate_nd([s['mel'] for s in samples], 0.0, max_len=frame_max_len)
         batch.update({
             'tokens': tokens,
             'mel2ph': mel2ph,
@@ -53,7 +95,7 @@ class AcousticDataset(BaseDataset):
             'f0': f0,
         })
         for v_name, v_pad in self.required_variances.items():
-            batch[v_name] = utils.collate_nd([s[v_name] for s in samples], v_pad)
+            batch[v_name] = utils.collate_nd([s[v_name] for s in samples], v_pad, max_len=frame_max_len)
         if self.need_key_shift:
             batch['key_shift'] = torch.FloatTensor([s['key_shift'] for s in samples])[:, None]
         if self.need_speed:
@@ -62,7 +104,7 @@ class AcousticDataset(BaseDataset):
             spk_ids = torch.LongTensor([s['spk_id'] for s in samples])
             batch['spk_ids'] = spk_ids
         if self.need_lang_id:
-            languages = utils.collate_nd([s['languages'] for s in samples], 0)
+            languages = utils.collate_nd([s['languages'] for s in samples], 0, max_len=token_max_len)
             batch['languages'] = languages
         return batch
 

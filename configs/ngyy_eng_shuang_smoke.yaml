@@ -1,0 +1,109 @@
+base_config:
+  - configs/acoustic.yaml
+
+dictionaries:
+  en: dictionaries/ngyy_eng_shuang_smoke.txt
+extra_phonemes: []
+merged_phoneme_groups: []
+
+datasets:
+  - raw_data_dir: data/ngyy_eng_shuang_smoke/raw_filtered
+    speaker: ngyy_eng_shuang
+    spk_id: 0
+    language: en
+    test_prefixes:
+      - Another_Life_seg000
+      - Another_Life_seg001
+      - Another_Life_seg002
+      - Another_Life_seg003
+      - Another_Life_seg005
+
+binary_data_dir: data/ngyy_eng_shuang_smoke/binary
+binarization_args:
+  num_workers: 0
+
+hnsep: world
+
+use_lang_id: false
+num_lang: 1
+use_spk_id: false
+num_spk: 1
+use_energy_embed: false
+use_breathiness_embed: false
+use_voicing_embed: false
+use_tension_embed: false
+use_key_shift_embed: false
+use_speed_embed: false
+
+augmentation_args:
+  random_pitch_shifting:
+    enabled: false
+    range: [-5., 5.]
+    scale: 0.0
+  fixed_pitch_shifting:
+    enabled: false
+    targets: [-5., 5.]
+    scale: 0.0
+  random_time_stretching:
+    enabled: false
+    range: [0.5, 2.]
+    scale: 0.0
+
+hidden_size: 128
+enc_layers: 2
+num_heads: 2
+backbone_args:
+  num_channels: 256
+  num_layers: 4
+  kernel_size: 15
+  dropout_rate: 0.0
+  strong_cond: true
+shallow_diffusion_args:
+  train_aux_decoder: true
+  train_diffusion: true
+  val_gt_start: false
+  aux_decoder_arch: convnext
+  aux_decoder_args:
+    num_channels: 128
+    num_layers: 2
+    kernel_size: 7
+    dropout_rate: 0.1
+  aux_decoder_grad: 0.1
+
+optimizer_args:
+  lr: 0.0004
+lr_scheduler_args:
+  scheduler_cls: torch.optim.lr_scheduler.StepLR
+  step_size: 100
+  gamma: 0.9
+
+static_batching:
+  enabled: true
+  train:
+    drop_last: true
+  valid:
+    drop_last: true
+  buckets:
+    - max_frames: 1024
+      max_tokens: 96
+      batch_size: 4
+      val_batch_size: 2
+ds_workers: 0
+dataloader_prefetch_factor: 1
+max_batch_frames: 3000
+max_batch_size: 4
+max_val_batch_frames: 1500
+max_val_batch_size: 2
+max_updates: 4
+log_interval: 1
+num_sanity_val_steps: 0
+val_check_interval: 2
+num_valid_plots: 0
+val_with_vocoder: false
+num_ckpt_keep: 1
+permanent_ckpt_start: 0
+permanent_ckpt_interval: 0
+
+pl_trainer_accelerator: cpu
+pl_trainer_devices: 1
+pl_trainer_precision: '32-true'
